@@ -1,0 +1,152 @@
+# Help Desk Interno API — FUNVAL
+
+API RESTful Backend construida con **NestJS 12**, **Prisma ORM 7** y **PostgreSQL** para la gestión interna de tickets de soporte técnico y requerimientos organizacionales.
+
+---
+
+## Diagrama Entidad-Relación (3FN — Sin tablas de permisos ni roles)
+
+```mermaid
+erDiagram
+    usuarios ||--o{ tickets : "solicita (solicitante_id)"
+    usuarios ||--o{ tickets : "atiende (agente_asignado_id)"
+    usuarios ||--o{ comentarios_ticket : "escribe (autor_id)"
+    usuarios ||--o{ notificaciones : "recibe (destinatario_id)"
+    categorias ||--o{ tickets : "clasifica (categoria_id)"
+    tickets ||--o{ comentarios_ticket : "registra (ticket_id)"
+    tickets ||--o{ notificaciones : "genera (ticket_id)"
+
+    usuarios {
+        uuid id PK "NN"
+        varchar_120 nombre "NN"
+        varchar_160 correo UK "NN"
+        varchar_255 contrasena_hash "NN"
+        enum rol "rol (ADMIN | AGENTE | EMPLEADO) NN"
+        boolean activo "NN"
+        timestamp creado_en "NN"
+        timestamp actualizado_en "NN"
+    }
+
+    categorias {
+        uuid id PK "NN"
+        varchar_100 nombre UK "NN"
+        varchar_255 descripcion "Nullable"
+        boolean activa "NN"
+        timestamp creado_en "NN"
+        timestamp actualizado_en "NN"
+    }
+
+    tickets {
+        uuid id PK "NN"
+        varchar_180 titulo "NN"
+        text descripcion "NN"
+        enum estado "estado_ticket (ABIERTO | EN_PROCESO | RESUELTO | CERRADO) NN"
+        uuid solicitante_id FK "NN -> usuarios.id"
+        uuid agente_asignado_id FK "Nullable -> usuarios.id"
+        uuid categoria_id FK "NN -> categorias.id"
+        timestamp resuelto_en "Nullable"
+        timestamp cerrado_en "Nullable"
+        timestamp creado_en "NN"
+        timestamp actualizado_en "NN"
+    }
+
+    comentarios_ticket {
+        uuid id PK "NN"
+        text contenido "NN"
+        uuid ticket_id FK "NN -> tickets.id"
+        uuid autor_id FK "NN -> usuarios.id"
+        timestamp creado_en "NN"
+        timestamp actualizado_en "NN"
+    }
+
+    notificaciones {
+        uuid id PK "NN"
+        uuid destinatario_id FK "NN -> usuarios.id"
+        uuid ticket_id FK "Nullable -> tickets.id"
+        enum canal "canal_notificacion (WEBSOCKET | EMAIL) NN"
+        varchar_60 tipo_evento "NN"
+        text mensaje "NN"
+        boolean leida "NN"
+        timestamp enviada_en "NN"
+    }
+```
+
+### Diccionario de Tablas y Relaciones Acordadas
+- **`usuarios`**: Identidad única por `correo`, contraseña cifrada en `contrasena_hash` y rol directo en `rol` (`ADMIN`, `AGENTE`, `EMPLEADO`) sin tablas auxiliares de permisos.
+- **`categorias`**: Catálogo único por `nombre`, con bandera `activa` y `descripcion` opcional.
+- **`tickets`**: Incidencias o requerimientos con `estado` (`estado_ticket`), vinculados obligatoriamente a un `solicitante_id` (`usuarios`), una `categoria_id` (`categorias`) y opcionalmente a un `agente_asignado_id` (`usuarios`). Registra marcas de tiempo `resuelto_en` y `cerrado_en`.
+- **`comentarios_ticket`**: Historial de conversación asociado a `ticket_id` (`tickets`) y `autor_id` (`usuarios`) con auditoría automática de fechas (`creado_en`, `actualizado_en`).
+- **`notificaciones`**: Registro de avisos enviados a `destinatario_id` (`usuarios`) y opcionalmente ligados a `ticket_id` (`tickets`), indicando `canal` (`canal_notificacion`), `tipo_evento`, `mensaje`, estado `leida` y fecha `enviada_en`.
+
+---
+
+## Arquitectura Modular (`src/`)
+
+Cada módulo mantiene estrictamente su propio `Module`, `Controller` y `Service`:
+
+```text
+src/
+├── auth/            # Autenticación JWT, registro (US-03), login y Guards de rol
+├── user/            # Gestión e identidad de usuarios (tabla usuarios)
+├── categories/      # Catálogo de categorías de soporte (tabla categorias)
+├── tasks/           # Ciclo de vida de tickets y métricas agrupadas (tabla tickets)
+├── comments/        # Historial de comentarios por ticket (tabla comentarios_ticket)
+├── notifications/   # Notificaciones por WebSockets / Correo (tabla notificaciones)
+└── prisma/          # Servicio global de Prisma 7 (@prisma/adapter-pg) y PrismaExceptionFilter
+```
+
+---
+
+## Reparto del Backlog y Plan Semanal (SCRUM)
+
+| Día | Módulo / Entregable | Responsable | Estado |
+| :--- | :--- | :--- | :--- |
+| **Lunes** | Setup repositorio, Modelo de datos Prisma y Migración inicial | *Equipo SCRUM (Trello)* | En progreso |
+| **Lunes** | Módulos `user` y `auth` (`US-03` Registro, Login JWT y Perfil) | *Equipo SCRUM (Trello)* | En progreso |
+| **Martes** | Guards de Roles (`ADMIN`, `AGENTE`, `EMPLEADO`) y CRUD `categories` | *Equipo SCRUM (Trello)* | Pendiente |
+| **Miércoles** | Ciclo de vida de `tasks`, visibilidad por rol e historial `comments` | *Equipo SCRUM (Trello)* | Pendiente |
+| **Jueves** | Endpoint de métricas agrupadas y módulo `notifications` | *Equipo SCRUM (Trello)* | Pendiente |
+| **Viernes** | Seed de datos demo, pulido final, validaciones y entrega | Todo el equipo | Pendiente |
+
+---
+
+## Flujo de Trabajo Git & Convenciones del Equipo
+
+1. **Rama principal estable:** `main` (ningún cambio entra directo; todo pasa por Pull Request revisado por otro integrante).
+2. **Convención de ramas por funcionalidad:**
+   - `feature/<historia-o-modulo>` (ej. `feature/dependencias`, `feature/us-03-registro`, `feature/auth-jwt`, `feature/categories-crud`)
+   - `fix/<modulo>-<descripcion>`
+   - `chore/<descripcion>` o `docs/<descripcion>`
+3. **Convención de mensajes de commit (Conventional Commits):**
+   - `feat: implementa registro de usuarios US-03 con hash de contrasena`
+   - `fix: corrige validacion de correo duplicado`
+   - `docs: actualiza diagrama ER conforme al modelo del equipo`
+   - `chore: configuracion inicial del repositorio NestJS y Prisma`
+
+---
+
+## Configuración Local
+
+1. **Instalar dependencias:**
+   ```bash
+   pnpm install
+   ```
+
+2. **Configurar variables de entorno:**
+   Copia `.env.example` a `.env` y configura tu cadena de conexión a PostgreSQL:
+   ```bash
+   cp .env.example .env
+   ```
+
+3. **Generar cliente Prisma 7 y aplicar migraciones:**
+   ```bash
+   pnpm prisma:generate
+   pnpm prisma:migrate:dev --name init_help_desk
+   ```
+
+4. **Iniciar servidor en modo desarrollo:**
+   ```bash
+   pnpm start:dev
+   ```
+   - **Health Check:** `http://localhost:3000/health`
+   - **Swagger UI:** `http://localhost:3000/api/docs`
