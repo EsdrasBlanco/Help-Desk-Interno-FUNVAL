@@ -1,5 +1,5 @@
 // Prisma 7 Schema — Help Desk Interno API (FUNVAL)
-// Arquitectura normalizada (3FN) sin tablas de roles ni permisos (rol directo en User)
+// Alineado 100% con el Diagrama Entidad-Relación del equipo (UUID + nombres de tablas y columnas exactos)
 
 generator client {
   provider = "prisma-client"
@@ -10,109 +10,132 @@ datasource db {
   provider = "postgresql"
 }
 
-// Rol directo en el usuario (ADMIN, AGENTE, EMPLEADO)
-enum Role {
+enum Rol {
   ADMIN
   AGENTE
   EMPLEADO
+
+  @@map("rol")
 }
 
-// Ciclo de vida del Ticket: Abierto -> En Proceso -> Resuelto -> Cerrado
-enum TicketStatus {
+enum EstadoTicket {
   ABIERTO
   EN_PROCESO
   RESUELTO
   CERRADO
+
+  @@map("estado_ticket")
 }
 
-// Prioridad cerrada del Ticket
-enum TicketPriority {
-  BAJA
-  MEDIA
-  ALTA
-  CRITICA
-}
+enum CanalNotificacion {
+  WEBSOCKET
+  EMAIL
 
-// ==========================================
-// 1. USUARIOS E IDENTIDAD
-// ==========================================
-model User {
-  id        Int      @id @default(autoincrement())
-  name      String
-  email     String   @unique
-  password  String
-  role      Role     @default(EMPLEADO)
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  createdTasks  Task[]    @relation("CreatedTasks")
-  assignedTasks Task[]    @relation("AssignedTasks")
-  comments      Comment[]
-
-  @@index([role])
-  @@map("users")
+  @@map("canal_notificacion")
 }
 
 // ==========================================
-// 2. CATÁLOGO DE CATEGORÍAS
+// 1. USUARIOS
 // ==========================================
-model Category {
-  id          Int      @id @default(autoincrement())
-  name        String   @unique
-  description String?
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+model Usuario {
+  id             String   @id @default(uuid()) @db.Uuid
+  nombre         String   @db.VarChar(120)
+  correo         String   @unique @db.VarChar(160)
+  contrasenaHash String   @map("contrasena_hash") @db.VarChar(255)
+  rol            Rol      @default(EMPLEADO)
+  activo         Boolean  @default(true)
+  creadoEn       DateTime @default(now()) @map("creado_en") @db.Timestamp(3)
+  actualizadoEn  DateTime @updatedAt @map("actualizado_en") @db.Timestamp(3)
 
-  tasks Task[]
+  ticketsSolicitados Ticket[]           @relation("TicketsSolicitados")
+  ticketsAsignados   Ticket[]           @relation("TicketsAsignados")
+  comentarios        ComentarioTicket[]
+  notificaciones     Notificacion[]
 
-  @@map("categories")
+  @@index([rol])
+  @@map("usuarios")
 }
 
 // ==========================================
-// 3. TAREAS / TICKETS DE SOPORTE
+// 2. CATEGORÍAS
 // ==========================================
-model Task {
-  id           Int            @id @default(autoincrement())
-  title        String
-  description  String
-  status       TicketStatus   @default(ABIERTO)
-  priority     TicketPriority @default(MEDIA)
-  categoryId   Int            @map("category_id")
-  createdById  Int            @map("created_by_id")
-  assignedToId Int?           @map("assigned_to_id")
-  resolvedAt   DateTime?      @map("resolved_at") @db.Timestamptz(3)
-  closedAt     DateTime?      @map("closed_at") @db.Timestamptz(3)
-  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+model Categoria {
+  id            String   @id @default(uuid()) @db.Uuid
+  nombre        String   @unique @db.VarChar(100)
+  descripcion   String?  @db.VarChar(255)
+  activa        Boolean  @default(true)
+  creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamp(3)
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamp(3)
 
-  category   Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  createdBy  User      @relation("CreatedTasks", fields: [createdById], references: [id], onDelete: Restrict)
-  assignedTo User?     @relation("AssignedTasks", fields: [assignedToId], references: [id], onDelete: SetNull)
-  comments   Comment[]
+  tickets Ticket[]
 
-  @@index([status])
-  @@index([priority])
-  @@index([categoryId])
-  @@index([createdById])
-  @@index([assignedToId])
-  @@map("tasks")
+  @@map("categorias")
 }
 
 // ==========================================
-// 4. HISTORIAL DE COMENTARIOS POR TICKET
+// 3. TICKETS
 // ==========================================
-model Comment {
-  id        Int      @id @default(autoincrement())
-  content   String
-  taskId    Int      @map("task_id")
-  authorId  Int      @map("author_id")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+model Ticket {
+  id               String       @id @default(uuid()) @db.Uuid
+  titulo           String       @db.VarChar(180)
+  descripcion      String       @db.Text
+  estado           EstadoTicket @default(ABIERTO)
+  solicitanteId    String       @map("solicitante_id") @db.Uuid
+  agenteAsignadoId String?      @map("agente_asignado_id") @db.Uuid
+  categoriaId      String       @map("categoria_id") @db.Uuid
+  resueltoEn       DateTime?    @map("resuelto_en") @db.Timestamp(3)
+  cerradoEn        DateTime?    @map("cerrado_en") @db.Timestamp(3)
+  creadoEn         DateTime     @default(now()) @map("creado_en") @db.Timestamp(3)
+  actualizadoEn    DateTime     @updatedAt @map("actualizado_en") @db.Timestamp(3)
 
-  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  solicitante    Usuario            @relation("TicketsSolicitados", fields: [solicitanteId], references: [id], onDelete: Restrict)
+  agenteAsignado Usuario?           @relation("TicketsAsignados", fields: [agenteAsignadoId], references: [id], onDelete: SetNull)
+  categoria      Categoria          @relation(fields: [categoriaId], references: [id], onDelete: Restrict)
+  comentarios    ComentarioTicket[]
+  notificaciones Notificacion[]
 
-  @@index([taskId, createdAt])
-  @@map("comments")
+  @@index([estado])
+  @@index([solicitanteId])
+  @@index([agenteAsignadoId])
+  @@index([categoriaId])
+  @@map("tickets")
+}
+
+// ==========================================
+// 4. COMENTARIOS DE TICKET
+// ==========================================
+model ComentarioTicket {
+  id            String   @id @default(uuid()) @db.Uuid
+  contenido     String   @db.Text
+  ticketId      String   @map("ticket_id") @db.Uuid
+  autorId       String   @map("autor_id") @db.Uuid
+  creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamp(3)
+  actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamp(3)
+
+  ticket Ticket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  autor  Usuario @relation(fields: [autorId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, creadoEn])
+  @@map("comentarios_ticket")
+}
+
+// ==========================================
+// 5. NOTIFICACIONES
+// ==========================================
+model Notificacion {
+  id             String            @id @default(uuid()) @db.Uuid
+  destinatarioId String            @map("destinatario_id") @db.Uuid
+  ticketId       String?           @map("ticket_id") @db.Uuid
+  canal          CanalNotificacion
+  tipoEvento     String            @map("tipo_evento") @db.VarChar(60)
+  mensaje        String            @db.Text
+  leida          Boolean           @default(false)
+  enviadaEn      DateTime          @default(now()) @map("enviada_en") @db.Timestamp(3)
+
+  destinatario Usuario @relation(fields: [destinatarioId], references: [id], onDelete: Cascade)
+  ticket       Ticket? @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+
+  @@index([destinatarioId, leida])
+  @@index([ticketId])
+  @@map("notificaciones")
 }
