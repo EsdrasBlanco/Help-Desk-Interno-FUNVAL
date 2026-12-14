@@ -38,7 +38,7 @@ enum CanalNotificacion {
 // 1. USUARIOS
 // ==========================================
 model Usuario {
-  id             String   @id @default(uuid()) @db.Uuid
+  id             Int      @id @default(autoincrement())
   nombre         String   @db.VarChar(120)
   correo         String   @unique @db.VarChar(160)
   contrasenaHash String   @map("contrasena_hash") @db.VarChar(255)
@@ -60,7 +60,7 @@ model Usuario {
 // 2. CATEGORÍAS
 // ==========================================
 model Categoria {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            Int      @id @default(autoincrement())
   nombre        String   @unique @db.VarChar(100)
   descripcion   String?  @db.VarChar(255)
   activa        Boolean  @default(true)
@@ -76,13 +76,13 @@ model Categoria {
 // 3. TICKETS
 // ==========================================
 model Ticket {
-  id               String       @id @default(uuid()) @db.Uuid
+  id               Int          @id @default(autoincrement())
   titulo           String       @db.VarChar(180)
   descripcion      String       @db.Text
   estado           EstadoTicket @default(ABIERTO)
-  solicitanteId    String       @map("solicitante_id") @db.Uuid
-  agenteAsignadoId String?      @map("agente_asignado_id") @db.Uuid
-  categoriaId      String       @map("categoria_id") @db.Uuid
+  solicitanteId    Int          @map("solicitante_id")
+  agenteAsignadoId Int?         @map("agente_asignado_id")
+  categoriaId      Int          @map("categoria_id")
   resueltoEn       DateTime?    @map("resuelto_en") @db.Timestamp(3)
   cerradoEn        DateTime?    @map("cerrado_en") @db.Timestamp(3)
   creadoEn         DateTime     @default(now()) @map("creado_en") @db.Timestamp(3)
@@ -105,10 +105,10 @@ model Ticket {
 // 4. COMENTARIOS DE TICKET
 // ==========================================
 model ComentarioTicket {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            Int      @id @default(autoincrement())
   contenido     String   @db.Text
-  ticketId      String   @map("ticket_id") @db.Uuid
-  autorId       String   @map("autor_id") @db.Uuid
+  ticketId      Int      @map("ticket_id")
+  autorId       Int      @map("autor_id")
   creadoEn      DateTime @default(now()) @map("creado_en") @db.Timestamp(3)
   actualizadoEn DateTime @updatedAt @map("actualizado_en") @db.Timestamp(3)
 
@@ -123,9 +123,9 @@ model ComentarioTicket {
 // 5. NOTIFICACIONES
 // ==========================================
 model Notificacion {
-  id             String            @id @default(uuid()) @db.Uuid
-  destinatarioId String            @map("destinatario_id") @db.Uuid
-  ticketId       String?           @map("ticket_id") @db.Uuid
+  id             Int               @id @default(autoincrement())
+  destinatarioId Int               @map("destinatario_id")
+  ticketId       Int?              @map("ticket_id")
   canal          CanalNotificacion
   tipoEvento     String            @map("tipo_evento") @db.VarChar(60)
   mensaje        String            @db.Text

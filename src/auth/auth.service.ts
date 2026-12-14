@@ -1,11 +1,31 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import bcrypt from 'bcryptjs';
 import { Rol } from '../generated/prisma/enums.js';
 import { UserService } from '../user/user.service.js';
+import { MyUpdateDto } from './dto/my-update.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+
+export interface JwtPayload {
+  sub: number;
+  id: number;
+  correo: string;
+  rol: Rol;
+}
+
+export interface AuthenticatedUser {
+  id: number;
+  correo: string;
+  rol: Rol;
+  nombre?: string;
+}
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly userService: UserService,
+  ) {}
 
   register(dto: RegisterDto) {
     return this.userService.create({
@@ -14,5 +34,50 @@ export class AuthService {
       contrasena: dto.contrasena,
       rol: Rol.EMPLEADO,
     });
+  }
+
+  async validateUser(correo: string, contrasena: string) {
+    const correoNormalizado = correo.trim().toLowerCase();
+    const user = await this.userService.findByCorreo(correoNormalizado);
+
+    if (!user || !(await bcrypt.compare(contrasena, user.contrasenaHash))) {
+      return null;
+    }
+
+    if (!user.activo) {
+      throw new ForbiddenException(
+        'Tu cuenta se encuentra inactiva y no puede iniciar sesión',
+      );
+    }
+
+    const { contrasenaHash: _contrasenaHash, ...result } = user;
+    return result;
+  }
+
+  async login(user: AuthenticatedUser) {
+    const payload: JwtPayload = {
+      sub: user.id,
+      id: user.id,
+      correo: user.correo,
+      rol: user.rol,
+    };
+
+    return {
+      access_token: await this.jwtService.signAsync(payload),
+      usuario: {
+        id: user.id,
+        nombre: user.nombre,
+        correo: user.correo,
+        rol: user.rol,
+      },
+    };
+  }
+
+  myProfile(userId: number) {
+    return this.userService.findById(userId);
+  }
+
+  myUpdate(userId: number, dto: MyUpdateDto) {
+    return this.userService.updateMyProfile(userId, dto);
   }
 }
