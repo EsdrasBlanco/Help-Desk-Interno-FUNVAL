@@ -8,7 +8,7 @@ import { CommentsModule } from './comments/comments.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
-import { UserModule } from './user/user.module.js';
+import { UsersModule } from './users/users.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -20,12 +20,12 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'Help-Desk-Interno-FUNVAL',
     }),
     PrismaModule,
-    UserModule,
     AuthModule,
     CategoriesModule,
     TasksModule,
     CommentsModule,
     NotificationsModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],
