@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import bcrypt from 'bcryptjs';
 import { Rol } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { UserService } from '../user/user.service.js';
+import { UsersService } from '../users/users.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
@@ -29,7 +29,7 @@ describe('US-03 · Registro de usuario (AuthController / AuthService / UserServi
       controllers: [AuthController],
       providers: [
         AuthService,
-        UserService,
+        UsersService,
         {
           provide: PrismaService,
           useValue: prismaMock,
