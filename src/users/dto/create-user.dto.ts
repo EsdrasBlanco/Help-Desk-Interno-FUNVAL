@@ -1,9 +1,8 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import {
   IsEmail,
-  IsEnum,
+  IsIn,
   IsNotEmpty,
-  IsOptional,
   IsString,
   MaxLength,
   MinLength,
@@ -30,8 +29,9 @@ export class CreateUserDto {
   @MaxLength(100, { message: 'La contraseña no puede superar 100 caracteres' })
   contrasena!: string;
 
-  @ApiPropertyOptional({ enum: Rol, default: Rol.EMPLEADO })
-  @IsOptional()
-  @IsEnum(Rol, { message: 'El rol debe ser ADMIN, AGENTE o EMPLEADO' })
-  rol?: Rol;
+  @ApiProperty({ enum: [Rol.ADMIN, Rol.AGENTE], example: Rol.AGENTE })
+  @IsIn([Rol.ADMIN, Rol.AGENTE], {
+    message: 'El rol debe ser ADMIN o AGENTE',
+  })
+  rol!: Rol;
 }

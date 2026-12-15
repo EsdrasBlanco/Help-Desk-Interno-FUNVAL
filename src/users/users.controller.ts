@@ -14,9 +14,11 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiForbiddenResponse,
   ApiOperation,
   ApiQuery,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -30,22 +32,27 @@ import { UsersService } from './users.service.js';
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Rol.ADMIN)
+@ApiUnauthorizedResponse({ description: 'Token inválido o ausente' })
+@ApiForbiddenResponse({
+  description: 'No tienes permisos para acceder a este recurso (requiere rol ADMIN)',
+})
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post()
   @ApiOperation({
-    summary: '[ADMIN] Crea un nuevo usuario (ADMIN, AGENTE o EMPLEADO)',
+    summary: '[ADMIN] Crea un nuevo usuario (ADMIN o AGENTE)',
   })
   create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
   }
 
   @Get()
+  @Roles(Rol.ADMIN, Rol.AGENTE)
   @HttpCode(200)
   @ApiOperation({
-    summary: '[ADMIN] Lista usuarios con filtros opcionales',
+    summary: '[ADMIN | AGENTE] Lista usuarios con filtros opcionales',
   })
   @ApiQuery({ name: 'rol', required: false, enum: Rol })
   @ApiQuery({ name: 'activo', required: false, type: Boolean })
