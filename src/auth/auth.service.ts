@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { Rol } from '../generated/prisma/enums.js';
-import { UserService } from '../user/user.service.js';
+import { UsersService } from '../users/users.service.js';
 import { MyUpdateDto } from './dto/my-update.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 
@@ -24,11 +24,11 @@ export interface AuthenticatedUser {
 export class AuthService {
   constructor(
     private readonly jwtService: JwtService,
-    private readonly userService: UserService,
+    private readonly usersService: UsersService,
   ) {}
 
   register(dto: RegisterDto) {
-    return this.userService.create({
+    return this.usersService.create({
       nombre: dto.nombre,
       correo: dto.correo,
       contrasena: dto.contrasena,
@@ -38,7 +38,7 @@ export class AuthService {
 
   async validateUser(correo: string, contrasena: string) {
     const correoNormalizado = correo.trim().toLowerCase();
-    const user = await this.userService.findByCorreo(correoNormalizado);
+    const user = await this.usersService.findByCorreo(correoNormalizado);
 
     if (!user || !(await bcrypt.compare(contrasena, user.contrasenaHash))) {
       return null;
@@ -74,10 +74,13 @@ export class AuthService {
   }
 
   myProfile(userId: number) {
-    return this.userService.findById(userId);
+    return this.usersService.findOne(userId);
   }
 
   myUpdate(userId: number, dto: MyUpdateDto) {
-    return this.userService.updateMyProfile(userId, dto);
+    return this.usersService.update(userId, {
+      nombre: dto.nombre,
+      contrasena: dto.contrasena,
+    });
   }
 }
