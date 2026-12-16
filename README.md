@@ -80,6 +80,33 @@ erDiagram
 
 ---
 
+## Reglas de Negocio del Módulo de Tickets (Miércoles)
+
+### 1. Visibilidad por Rol (Aplicada en el Servidor)
+- **`EMPLEADO`**: En `GET /tickets` únicamente recibe los tickets cuyo `solicitanteId` coincide con su ID en el JWT (`req.user.id`), sin depender de parámetros en la URL. Si consulta `GET /tickets/:id` sobre un ticket ajeno, el servidor rechaza con `403 Forbidden`.
+- **`ADMIN` y `AGENTE`**: En `GET /tickets` (y `GET /tickets/all`) reciben todos los tickets del sistema y pueden consultar cualquier ticket por su ID (`GET /tickets/:id`). Cada ticket incluye siempre su `categoria`, `solicitante` y `agenteAsignado` (sin exponer `contrasenaHash`).
+
+### 2. Ciclo de Vida y Transiciones de Estado (`PATCH /tickets/:id/status`)
+- **Estados posibles:** `ABIERTO`, `EN_PROCESO`, `RESUELTO`, `CERRADO`.
+- **¿Quién puede cambiar el estado?** Únicamente personal interno con rol **`ADMIN`** o **`AGENTE`**.
+- **Transiciones permitidas:**
+  - `ABIERTO` ➔ `EN_PROCESO` o `CERRADO`
+  - `EN_PROCESO` ➔ `RESUELTO` o `CERRADO`
+  - `RESUELTO` ➔ `CERRADO` o `EN_PROCESO` (si requiere atención adicional antes del cierre definitivo)
+- **Transiciones NO permitidas (rechazadas con `400 Bad Request`):**
+  - **Un ticket `CERRADO` es final y NO se puede reabrir** ni cambiar a ningún otro estado.
+  - Pasar directamente de `ABIERTO` a `RESUELTO` sin haber estado `EN_PROCESO`.
+  - Regresar un ticket `EN_PROCESO` o `RESUELTO` a `ABIERTO`, o enviar el mismo estado actual.
+
+### 3. Asignación de Agentes (`PATCH /tickets/:id/assign`)
+- **¿A quién se puede asignar?** Exclusivamente a un usuario existente, activo y con rol **`AGENTE`**. Si el usuario no existe o está inactivo devuelve `404 Not Found`; si su rol es `EMPLEADO` o `ADMIN` devuelve `400 Bad Request`. Tampoco se permite asignar tickets en estado `CERRADO`.
+- **¿Quién puede asignar tickets?**
+  - **`ADMIN`**: Puede asignar o reasignar un ticket a cualquier usuario con rol `AGENTE`.
+  - **`AGENTE`**: Solo puede **tomar un ticket para sí mismo** (`agenteId === req.user.id`); si intenta asignarlo a otro agente recibe `403 Forbidden`.
+  - **`EMPLEADO`**: No tiene permiso para asignar tickets (`403 Forbidden`).
+
+---
+
 ## Arquitectura Modular (`src/`)
 
 Cada módulo mantiene estrictamente su propio `Module`, `Controller` y `Service`:
