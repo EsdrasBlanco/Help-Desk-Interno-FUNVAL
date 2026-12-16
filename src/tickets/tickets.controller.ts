@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Get,
   Post,
+  Query,
+  Req,
   Request,
   UseGuards,
 } from '@nestjs/common';
@@ -12,6 +15,7 @@ import {
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -19,7 +23,7 @@ import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
-import { Rol } from '../generated/prisma/enums.js';
+import { EstadoTicket, Rol } from '../generated/prisma/enums.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
 import { TicketsService } from './tickets.service.js';
 
@@ -52,5 +56,18 @@ export class TicketsController {
     @Body() createTicketDto: CreateTicketDto,
   ) {
     return this.ticketsService.create(req.user.id, createTicketDto);
+  }
+
+  @Get('mis-tickets')
+  @Roles(Rol.EMPLEADO)
+  @ApiOperation({
+    summary: '[EMPLEADO] Lista los tickets del empleado autenticado',
+  })
+  @ApiQuery({ name: 'estado', required: false, enum: EstadoTicket })
+  findMisTickets(
+    @Req() req: any,
+    @Query('estado') estadoTicket?: EstadoTicket,
+  ) {
+    return this.ticketsService.findMisTickets(req.user.id, estadoTicket);
   }
 }
