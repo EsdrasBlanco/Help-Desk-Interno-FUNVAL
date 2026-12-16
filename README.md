@@ -177,3 +177,23 @@ src/
    ```
    - **Health Check:** `http://localhost:3000/health`
    - **Swagger UI:** `http://localhost:3000/api/docs`
+
+
+## Módulo de Notificaciones (WebSockets con Socket.io)
+
+El equipo eligió **WebSockets (`Socket.io` con `@nestjs/websockets` y `@nestjs/platform-socket.io`)** combinado con persistencia en PostgreSQL (`notificaciones`) porque:
+1. Permite entregar avisos en **tiempo real** (sin polling) cuando ocurre un evento en tickets o comentarios.
+2. Cada usuario conectado se une a su sala privada (`user:<id>`) en el namespace `/notifications`.
+3. Todas las notificaciones quedan guardadas en la base de datos para consultarlas luego desde `GET /notifications/mis-notificaciones` y marcarlas como leídas en `PATCH /notifications/:id/leer`.
+
+### Uso desde otros módulos (Inyección de Dependencias)
+Importa `NotificationsModule` en el módulo que necesite notificar e inyecta `NotificationsService`:
+
+```ts
+await this.notificationsService.notify({
+  destinatarioId: ticket.solicitanteId,
+  ticketId: ticket.id,
+  tipoEvento: 'TICKET_ACTUALIZADO',
+  mensaje: 'Tu ticket cambió de estado.',
+});
+```
