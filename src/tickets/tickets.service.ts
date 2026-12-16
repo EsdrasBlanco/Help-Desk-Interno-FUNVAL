@@ -29,9 +29,29 @@ const ALLOWED_STATUS_TRANSITIONS: Record<EstadoTicket, EstadoTicket[]> = {
   [EstadoTicket.CERRADO]: [],
 };
 
+const ticketSelect = {
+  id: true,
+  titulo: true,
+  descripcion: true,
+  estado: true,
+  resueltoEn: true,
+  cerradoEn: true,
+  creadoEn: true,
+  actualizadoEn: true,
+  categoria: {
+    select: { id: true, nombre: true },
+  },
+  solicitante: {
+    select: { id: true, nombre: true, correo: true },
+  },
+  agenteAsignado: {
+    select: { id: true, nombre: true, correo: true },
+  },
+} satisfies Prisma.TicketSelect;
+
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async create(solicitanteId: number, dto: CreateTicketDto) {
     const categoria = await this.prisma.categoria.findFirst({
@@ -192,5 +212,15 @@ export class TicketsService {
       },
       include: TICKET_INCLUDE,
     });
+  }
+
+  async findMisTickets(id: number, estado?: EstadoTicket) {
+    return await this.prisma.ticket.findMany({
+      where: {
+        solicitanteId: id,
+        ...(estado !== undefined && { estado }),
+      },
+      select: ticketSelect,
+    })
   }
 }
