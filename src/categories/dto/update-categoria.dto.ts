@@ -1,9 +1,24 @@
-import { PartialType } from '@nestjs/mapped-types';
-import { IsBoolean, IsOptional } from 'class-validator';
-import { CreateCategoriaDto } from './create-categoria.dto';
+import {
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
-export class UpdateCategoriaDto extends PartialType(CreateCategoriaDto) {
-  @IsBoolean({ message: 'El campo activa debe ser booleano' })
+export class UpdateCategoriaDto {
   @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(100)
+  nombre?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  descripcion?: string;
+
+  @IsOptional()
+  @IsBoolean()
   activa?: boolean;
 }
