@@ -17,7 +17,7 @@ export class CategoriasService {
     const existente = await this.prisma.categoria.findUnique({
       where: { nombre: nombreLimpio },
     });
-
+// valida que no exista otra con el mismo nombre
     if (existente) {
       throw new ConflictException(
         `Ya existe una categoría con el nombre "${nombreLimpio}"`,
