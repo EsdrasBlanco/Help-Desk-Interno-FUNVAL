@@ -178,6 +178,7 @@ src/
    - **Health Check:** `http://localhost:3000/health`
    - **Swagger UI:** `http://localhost:3000/api/docs`
 
+<<<<<<< HEAD
 
 ## Módulo de Notificaciones (WebSockets con Socket.io)
 
@@ -197,3 +198,42 @@ await this.notificationsService.notify({
   mensaje: 'Tu ticket cambió de estado.',
 });
 ```
+=======
+## Métricas del Help Desk (`GET /tickets/metrics`)
+
+- **Acceso:** Exclusivo para roles `ADMIN` y `AGENTE` (usuarios con rol `EMPLEADO` reciben `403 Forbidden`).
+- **Comportamiento:** Los estados y categorías sin tickets se incluyen con valor `0` para facilitar la renderización de gráficos en frontend. Los tiempos promedio se entregan en milisegundos (`Ms`), minutos (`Minutos`) y horas (`Horas`) cuando aplica.
+
+### Ejemplo de Respuesta JSON
+
+```json
+{
+  "resumenGeneral": {
+    "totalTickets": 24,
+    "ticketsResueltos": 10,
+    "promedioResolucionMs": 7200000,
+    "promedioResolucionMinutos": 120,
+    "promedioResolucionHoras": 2
+  },
+  "porEstado": [
+    { "estado": "ABIERTO", "total": 6 },
+    { "estado": "EN_PROCESO", "total": 5 },
+    { "estado": "RESUELTO", "total": 8 },
+    { "estado": "CERRADO", "total": 5 }
+  ],
+  "porCategoria": [
+    {
+      "categoriaId": 1,
+      "nombre": "Soporte Técnico",
+      "activa": true,
+      "totalTickets": 12,
+      "ticketsResueltos": 6,
+      "promedioResolucionMs": 5400000,
+      "promedioResolucionMinutos": 90,
+      "promedioResolucionHoras": 1.5,
+      "promedioRespuestaMs": 900000,
+      "promedioRespuestaMinutos": 15
+    }
+  ]
+}
+>>>>>>> fce01df (feat(tickets): agregar endpoint de metricas y tiempos promedio)
