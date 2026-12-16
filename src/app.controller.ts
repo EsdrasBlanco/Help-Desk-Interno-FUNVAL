@@ -15,11 +15,11 @@ export class AppController {
     return this.appService.getHealth();
   }
 
-  @Get('health')
+  @Get('help')
   @ApiOperation({
     summary: 'Liveness health check endpoint',
   })
-  getHealth() {
+  getHealt() {
     return this.appService.getHealth();
   }
 }
