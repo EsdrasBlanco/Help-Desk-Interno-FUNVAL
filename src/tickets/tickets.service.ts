@@ -29,29 +29,9 @@ const ALLOWED_STATUS_TRANSITIONS: Record<EstadoTicket, EstadoTicket[]> = {
   [EstadoTicket.CERRADO]: [],
 };
 
-const ticketSelect = {
-  id: true,
-  titulo: true,
-  descripcion: true,
-  estado: true,
-  resueltoEn: true,
-  cerradoEn: true,
-  creadoEn: true,
-  actualizadoEn: true,
-  categoria: {
-    select: { id: true, nombre: true },
-  },
-  solicitante: {
-    select: { id: true, nombre: true, correo: true },
-  },
-  agenteAsignado: {
-    select: { id: true, nombre: true, correo: true },
-  },
-} satisfies Prisma.TicketSelect;
-
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
   async create(solicitanteId: number, dto: CreateTicketDto) {
     const categoria = await this.prisma.categoria.findFirst({
@@ -214,13 +194,141 @@ export class TicketsService {
     });
   }
 
-  async findMisTickets(id: number, estado?: EstadoTicket) {
-    return await this.prisma.ticket.findMany({
-      where: {
-        solicitanteId: id,
-        ...(estado !== undefined && { estado }),
+  async getMetrics() {
+    const [estadoGroups, categoriaGroups, categorias, ticketsTiempo] =
+      await Promise.all([
+        this.prisma.ticket.groupBy({
+          by: ['estado'],
+          _count: { _all: true },
+        }),
+        this.prisma.ticket.groupBy({
+          by: ['categoriaId'],
+          _count: { _all: true },
+        }),
+        this.prisma.categoria.findMany({
+          select: {
+            id: true,
+            nombre: true,
+            activa: true,
+          },
+          orderBy: { nombre: 'asc' },
+        }),
+        this.prisma.ticket.findMany({
+          select: {
+            id: true,
+            estado: true,
+            categoriaId: true,
+            creadoEn: true,
+            resueltoEn: true,
+            cerradoEn: true,
+            comentarios: {
+              select: {
+                creadoEn: true,
+                autor: {
+                  select: {
+                    rol: true,
+                  },
+                },
+              },
+              orderBy: { creadoEn: 'asc' },
+            },
+          },
+        }),
+      ]);
+
+    const estadoCountMap = new Map<EstadoTicket, number>(
+      estadoGroups.map((item) => [item.estado, item._count._all]),
+    );
+
+    const porEstado = Object.values(EstadoTicket).map((estado) => ({
+      estado,
+      total: estadoCountMap.get(estado) ?? 0,
+    }));
+
+    const categoriaCountMap = new Map<number, number>(
+      categoriaGroups.map((item) => [item.categoriaId, item._count._all]),
+    );
+
+    const duracionesResolucionGlobal: number[] = [];
+    const resolucionPorCategoriaMap = new Map<number, number[]>();
+    const respuestaPorCategoriaMap = new Map<number, number[]>();
+
+    for (const ticket of ticketsTiempo) {
+      const fechaResolucion =
+        ticket.resueltoEn ??
+        (ticket.estado === EstadoTicket.CERRADO ? ticket.cerradoEn : null);
+
+      if (fechaResolucion) {
+        const diffResolucionMs = Math.max(
+          0,
+          fechaResolucion.getTime() - ticket.creadoEn.getTime(),
+        );
+        duracionesResolucionGlobal.push(diffResolucionMs);
+
+        const listaRes = resolucionPorCategoriaMap.get(ticket.categoriaId) ?? [];
+        listaRes.push(diffResolucionMs);
+        resolucionPorCategoriaMap.set(ticket.categoriaId, listaRes);
+      }
+
+      const primeraRespuestaSoporte = ticket.comentarios.find(
+        (c) => c.autor.rol === Rol.AGENTE || c.autor.rol === Rol.ADMIN,
+      );
+
+      if (primeraRespuestaSoporte) {
+        const diffRespuestaMs = Math.max(
+          0,
+          primeraRespuestaSoporte.creadoEn.getTime() - ticket.creadoEn.getTime(),
+        );
+        const listaResp = respuestaPorCategoriaMap.get(ticket.categoriaId) ?? [];
+        listaResp.push(diffRespuestaMs);
+        respuestaPorCategoriaMap.set(ticket.categoriaId, listaResp);
+      }
+    }
+
+    const calcularPromedio = (valores: number[]) => {
+      if (valores.length === 0) return 0;
+      const suma = valores.reduce((acc, val) => acc + val, 0);
+      return Math.round(suma / valores.length);
+    };
+
+    const msAMinutos = (ms: number) =>
+      Number((ms / (1000 * 60)).toFixed(2));
+
+    const msAHoras = (ms: number) =>
+      Number((ms / (1000 * 60 * 60)).toFixed(2));
+
+    const promedioGeneralMs = calcularPromedio(duracionesResolucionGlobal);
+
+    const porCategoria = categorias.map((cat) => {
+      const tiemposResCat = resolucionPorCategoriaMap.get(cat.id) ?? [];
+      const tiemposRespCat = respuestaPorCategoriaMap.get(cat.id) ?? [];
+      const promResMs = calcularPromedio(tiemposResCat);
+      const promRespMs = calcularPromedio(tiemposRespCat);
+
+      return {
+        categoriaId: cat.id,
+        nombre: cat.nombre,
+        activa: cat.activa,
+        totalTickets: categoriaCountMap.get(cat.id) ?? 0,
+        ticketsResueltos: tiemposResCat.length,
+        promedioResolucionMs: promResMs,
+        promedioResolucionMinutos: msAMinutos(promResMs),
+        promedioResolucionHoras: msAHoras(promResMs),
+        promedioRespuestaMs: promRespMs,
+        promedioRespuestaMinutos: msAMinutos(promRespMs),
+      };
+    });
+
+    return {
+      resumenGeneral: {
+        totalTickets: ticketsTiempo.length,
+        ticketsResueltos: duracionesResolucionGlobal.length,
+        promedioResolucionMs: promedioGeneralMs,
+        promedioResolucionMinutos: msAMinutos(promedioGeneralMs),
+        promedioResolucionHoras: msAHoras(promedioGeneralMs),
       },
-      select: ticketSelect,
-    })
+      porEstado,
+      porCategoria,
+    };
   }
 }
