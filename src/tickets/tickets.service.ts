@@ -93,7 +93,11 @@ export class TicketsService {
     return ticket;
   }
 
-  async updateStatus(id: number, dto: UpdateTicketStatusDto) {
+  async updateStatus(
+    id: number,
+    dto: UpdateTicketStatusDto,
+    actor: AuthenticatedUser,
+  ) {
     const ticket = await this.prisma.ticket.findUnique({
       where: { id },
     });
@@ -137,11 +141,24 @@ export class TicketsService {
       data.cerradoEn = now;
     }
 
-    return this.prisma.ticket.update({
+    const updatedTicket = await this.prisma.ticket.update({
       where: { id },
       data,
       include: TICKET_INCLUDE,
     });
+
+    const comentarioLimpio = dto.comentario?.trim();
+    if (comentarioLimpio) {
+      await this.prisma.comentarioTicket.create({
+        data: {
+          contenido: comentarioLimpio,
+          ticketId: id,
+          autorId: actor.id,
+        },
+      });
+    }
+
+    return updatedTicket;
   }
 
   async assignAgent(

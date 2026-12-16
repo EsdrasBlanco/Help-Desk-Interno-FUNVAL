@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { EstadoTicket, Rol } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TicketsService } from './tickets.service.js';
@@ -17,8 +18,16 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
       findMany: jest.Mock;
       findUnique: jest.Mock;
       update: jest.Mock;
+      groupBy: jest.Mock;
     };
     usuario: { findUnique: jest.Mock };
+    comentarioTicket: { create: jest.Mock };
+  };
+
+  const actorAgente: AuthenticatedUser = {
+    id: 2,
+    correo: 'agente@funval.org',
+    rol: Rol.AGENTE,
   };
 
   beforeEach(async () => {
@@ -29,8 +38,10 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
         findMany: jest.fn(),
         findUnique: jest.fn(),
         update: jest.fn(),
+        groupBy: jest.fn(),
       },
       usuario: { findUnique: jest.fn() },
+      comentarioTicket: { create: jest.fn() },
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -127,9 +138,11 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
         estado: EstadoTicket.RESUELTO,
       });
 
-      const res = await service.updateStatus(1, {
-        estado: EstadoTicket.RESUELTO,
-      });
+      const res = await service.updateStatus(
+        1,
+        { estado: EstadoTicket.RESUELTO },
+        actorAgente,
+      );
 
       expect(res.estado).toBe(EstadoTicket.RESUELTO);
       expect(prismaMock.ticket.update).toHaveBeenCalledWith(
@@ -141,6 +154,42 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
           }),
         }),
       );
+      expect(prismaMock.comentarioTicket.create).not.toHaveBeenCalled();
+    });
+
+    it('registra un comentario cuando se envía al actualizar el estado', async () => {
+      prismaMock.ticket.findUnique.mockResolvedValueOnce({
+        id: 1,
+        estado: EstadoTicket.ABIERTO,
+      });
+      prismaMock.ticket.update.mockResolvedValueOnce({
+        id: 1,
+        estado: EstadoTicket.EN_PROCESO,
+      });
+      prismaMock.comentarioTicket.create.mockResolvedValueOnce({
+        id: 10,
+        contenido: 'Revisando el caso en curso',
+        ticketId: 1,
+        autorId: actorAgente.id,
+      });
+
+      const res = await service.updateStatus(
+        1,
+        {
+          estado: EstadoTicket.EN_PROCESO,
+          comentario: 'Revisando el caso en curso',
+        },
+        actorAgente,
+      );
+
+      expect(res.estado).toBe(EstadoTicket.EN_PROCESO);
+      expect(prismaMock.comentarioTicket.create).toHaveBeenCalledWith({
+        data: {
+          contenido: 'Revisando el caso en curso',
+          ticketId: 1,
+          autorId: actorAgente.id,
+        },
+      });
     });
 
     it('rechaza reabrir un ticket CERRADO con BadRequestException claro', async () => {
@@ -150,7 +199,7 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
       });
 
       await expect(
-        service.updateStatus(1, { estado: EstadoTicket.ABIERTO }),
+        service.updateStatus(1, { estado: EstadoTicket.ABIERTO }, actorAgente),
       ).rejects.toThrow(BadRequestException);
 
       expect(prismaMock.ticket.update).not.toHaveBeenCalled();
@@ -163,7 +212,7 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
       });
 
       await expect(
-        service.updateStatus(1, { estado: EstadoTicket.RESUELTO }),
+        service.updateStatus(1, { estado: EstadoTicket.RESUELTO }, actorAgente),
       ).rejects.toThrow(BadRequestException);
     });
   });

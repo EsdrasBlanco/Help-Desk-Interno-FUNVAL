@@ -143,8 +143,9 @@ export class TicketsController {
   updateStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateTicketStatusDto,
+    @Request() req: AuthenticatedRequest,
   ) {
-    return this.ticketsService.updateStatus(id, dto);
+    return this.ticketsService.updateStatus(id, dto, req.user);
   }
 
   @Patch(':id/assign')
