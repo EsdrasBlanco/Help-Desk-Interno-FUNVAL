@@ -90,6 +90,7 @@ export class TicketsController {
     @Query('estado') estadoTicket?: EstadoTicket,
   ) {
     return this.ticketsService.findMisTickets(req.user.id, estadoTicket);
+  }
   @Get('all')
   @Roles(Rol.ADMIN, Rol.AGENTE)
   @ApiOperation({
