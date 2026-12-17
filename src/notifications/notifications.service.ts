@@ -25,11 +25,11 @@ export class NotificationsService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: NotificationsGateway,
-  ) {}
+  ) { }
 
   async onModuleInit() {
     this.mailFrom = process.env.MAIL_FROM || this.mailFrom;
-    const host = process.env.MAIL_HOST;
+    const host = process.env.MAIL_HOST || "smtp.ethereal.email";
     const port = Number(process.env.MAIL_PORT) || 587;
     const user = process.env.MAIL_USER;
     const pass = process.env.MAIL_PASS;
