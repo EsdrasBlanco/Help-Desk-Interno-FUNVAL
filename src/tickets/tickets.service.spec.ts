@@ -7,6 +7,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { EstadoTicket, Rol } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { TicketsService } from './tickets.service.js';
 
 describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércoles)', () => {
@@ -48,6 +49,13 @@ describe('TicketsService — Ciclo de vida, visibilidad y asignación (Miércole
       providers: [
         TicketsService,
         { provide: PrismaService, useValue: prismaMock },
+        {
+          provide: NotificationsService,
+          useValue: {
+            notificarCambioEstado: jest.fn(),
+            notificarNuevoComentario: jest.fn(),
+          },
+        },
       ],
     }).compile();
 

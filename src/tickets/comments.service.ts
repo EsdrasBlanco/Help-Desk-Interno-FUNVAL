@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { Rol } from '../generated/prisma/enums.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCommentDto } from './dto/create-comment.dto.js';
 
@@ -20,7 +21,10 @@ const COMMENT_INCLUDE = {
 
 @Injectable()
 export class CommentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   private async ensureCanAccessTicket(
     ticketId: number,
@@ -30,7 +34,9 @@ export class CommentsService {
       where: { id: ticketId },
       select: {
         id: true,
+        titulo: true,
         solicitanteId: true,
+        agenteAsignadoId: true,
       },
     });
 
@@ -52,9 +58,9 @@ export class CommentsService {
     dto: CreateCommentDto,
     user: AuthenticatedUser,
   ) {
-    await this.ensureCanAccessTicket(ticketId, user);
+    const ticket = await this.ensureCanAccessTicket(ticketId, user);
 
-    return this.prisma.comentarioTicket.create({
+    const comentario = await this.prisma.comentarioTicket.create({
       data: {
         contenido: dto.contenido.trim(),
         ticketId,
@@ -62,6 +68,14 @@ export class CommentsService {
       },
       include: COMMENT_INCLUDE,
     });
+
+    await this.notificationsService.notificarNuevoComentario(
+      ticket,
+      comentario,
+      user.id,
+    );
+
+    return comentario;
   }
 
   async findByTicket(ticketId: number, user: AuthenticatedUser) {

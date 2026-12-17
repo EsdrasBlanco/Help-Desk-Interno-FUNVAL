@@ -2,3 +2,6 @@
   "singleQuote": true,
   "trailingComma": "all"
 }
+{
+  "bracketSpacing": false
+}

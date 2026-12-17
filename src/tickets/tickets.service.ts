@@ -7,6 +7,7 @@ import {
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { EstadoTicket, Rol } from '../generated/prisma/enums.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AssignTicketDto } from './dto/assign-ticket.dto.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
@@ -31,7 +32,10 @@ const ALLOWED_STATUS_TRANSITIONS: Record<EstadoTicket, EstadoTicket[]> = {
 
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async create(solicitanteId: number, dto: CreateTicketDto) {
     const categoria = await this.prisma.categoria.findFirst({
@@ -157,6 +161,13 @@ export class TicketsService {
         },
       });
     }
+
+    await this.notificationsService.notificarCambioEstado(
+      updatedTicket,
+      ticket.estado,
+      dto.estado,
+      actor.id,
+    );
 
     return updatedTicket;
   }
