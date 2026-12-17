@@ -100,20 +100,20 @@ export class NotificationsService implements OnModuleInit {
     if (actorId === ticket.solicitanteId) return;
 
     const mensaje = `El ticket #${ticket.id} ("${ticket.titulo}") cambió de ${estadoAnterior} a ${estadoNuevo}.`;
-    await this.notify({
-      destinatarioId: ticket.solicitanteId,
-      ticketId: ticket.id,
-      tipoEvento: 'CAMBIO_ESTADO',
-      mensaje,
-    });
-
-    await this.sendEmailToUser(
+    const previewUrl = await this.sendEmailToUser(
       ticket.solicitanteId,
       ticket.id,
       'CAMBIO_ESTADO',
       `Actualización de Ticket #${ticket.id}`,
       mensaje,
     );
+
+    await this.notify({
+      destinatarioId: ticket.solicitanteId,
+      ticketId: ticket.id,
+      tipoEvento: 'CAMBIO_ESTADO',
+      mensaje: previewUrl ? `${mensaje}\nURL de correo: ${previewUrl}` : mensaje,
+    });
   }
 
   async notificarNuevoComentario(
@@ -141,20 +141,22 @@ export class NotificationsService implements OnModuleInit {
 
     await Promise.all(
       destinatarios.map(async (destinatarioId) => {
-        await this.notify({
-          destinatarioId,
-          ticketId: ticket.id,
-          tipoEvento: 'NUEVO_COMENTARIO',
-          mensaje,
-        });
-
-        await this.sendEmailToUser(
+        const previewUrl = await this.sendEmailToUser(
           destinatarioId,
           ticket.id,
           'NUEVO_COMENTARIO',
           `Nuevo comentario en Ticket #${ticket.id}`,
           mensaje,
         );
+
+        await this.notify({
+          destinatarioId,
+          ticketId: ticket.id,
+          tipoEvento: 'NUEVO_COMENTARIO',
+          mensaje: previewUrl
+            ? `${mensaje}\nURL de correo: ${previewUrl}`
+            : mensaje,
+        });
       }),
     );
   }
@@ -165,15 +167,15 @@ export class NotificationsService implements OnModuleInit {
     tipoEvento: string,
     subject: string,
     text: string,
-  ) {
-    if (!this.transporter) return;
+  ): Promise<string | null> {
+    if (!this.transporter) return null;
 
     try {
       const usuario = await this.prisma.usuario.findUnique({
         where: { id: destinatarioId },
         select: { correo: true },
       });
-      if (!usuario?.correo) return;
+      if (!usuario?.correo) return null;
 
       const info = await this.transporter.sendMail({
         from: this.mailFrom,
@@ -195,12 +197,15 @@ export class NotificationsService implements OnModuleInit {
       const previewUrl = nodemailer.getTestMessageUrl(info);
       if (previewUrl) {
         this.logger.log(`Vista previa de correo (Ethereal): ${previewUrl}`);
+        return previewUrl;
       }
+      return null;
     } catch (error) {
       this.logger.error(
         `Error al enviar correo a usuario ${destinatarioId}`,
         error instanceof Error ? error.stack : String(error),
       );
+      return null;
     }
   }
 
