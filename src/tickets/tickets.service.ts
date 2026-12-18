@@ -11,6 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AssignTicketDto } from './dto/assign-ticket.dto.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
+import { FilterTicketsDto } from './dto/filter-tickets.dto.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 
 const TICKET_INCLUDE = {
@@ -60,22 +61,89 @@ export class TicketsService {
     });
   }
 
-  getTickets(user: AuthenticatedUser) {
-    const where: Prisma.TicketWhereInput =
-      user.rol === Rol.EMPLEADO ? { solicitanteId: user.id } : {};
+  private buildWhereClause(
+    filters?: FilterTicketsDto,
+    solicitanteIdLock?: number,
+  ): Prisma.TicketWhereInput {
+    const where: Prisma.TicketWhereInput = {};
 
-    return this.prisma.ticket.findMany({
-      where,
-      include: TICKET_INCLUDE,
-      orderBy: { creadoEn: 'desc' },
-    });
+    if (filters?.estado) {
+      where.estado = filters.estado;
+    }
+
+    if (filters?.categoriaId !== undefined) {
+      where.categoriaId = filters.categoriaId;
+    }
+
+    if (filters?.agenteAsignadoId !== undefined) {
+      where.agenteAsignadoId = filters.agenteAsignadoId;
+    }
+
+    if (filters?.search?.trim()) {
+      const term = filters.search.trim();
+      where.OR = [
+        { titulo: { contains: term, mode: 'insensitive' } },
+        { descripcion: { contains: term, mode: 'insensitive' } },
+      ];
+    }
+
+    if (solicitanteIdLock !== undefined) {
+      where.solicitanteId = solicitanteIdLock;
+    }
+
+    return where;
   }
 
-  findAll() {
-    return this.prisma.ticket.findMany({
-      include: TICKET_INCLUDE,
-      orderBy: { creadoEn: 'desc' },
-    });
+  private async executeTicketListQuery(
+    where: Prisma.TicketWhereInput,
+    filters?: FilterTicketsDto,
+  ) {
+    const hasPagination =
+      filters?.page !== undefined || filters?.limit !== undefined;
+
+    if (!hasPagination) {
+      return this.prisma.ticket.findMany({
+        where,
+        include: TICKET_INCLUDE,
+        orderBy: { creadoEn: 'desc' },
+      });
+    }
+
+    const page = filters?.page ?? 1;
+    const limit = filters?.limit ?? 10;
+    const skip = (page - 1) * limit;
+
+    const [data, total] = await Promise.all([
+      this.prisma.ticket.findMany({
+        where,
+        include: TICKET_INCLUDE,
+        orderBy: { creadoEn: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.ticket.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  getTickets(user: AuthenticatedUser, filters?: FilterTicketsDto) {
+    const solicitanteLock = user.rol === Rol.EMPLEADO ? user.id : undefined;
+    const where = this.buildWhereClause(filters, solicitanteLock);
+    return this.executeTicketListQuery(where, filters);
+  }
+
+  findAll(filters?: FilterTicketsDto) {
+    const where = this.buildWhereClause(filters);
+    return this.executeTicketListQuery(where, filters);
   }
 
   async findOne(id: number, user: AuthenticatedUser) {

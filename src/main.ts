@@ -3,6 +3,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { GlobalExceptionFilter } from './prisma/global-exception.filter.js';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter.js';
 
 async function bootstrap() {
@@ -20,7 +21,7 @@ async function bootstrap() {
     }),
   );
 
-  app.useGlobalFilters(new PrismaExceptionFilter());
+  app.useGlobalFilters(new GlobalExceptionFilter(), new PrismaExceptionFilter());
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Help Desk Interno API — FUNVAL')

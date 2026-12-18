@@ -1,6 +1,6 @@
 # Help Desk Interno API — FUNVAL
 
-API RESTful Backend construida con **NestJS 12**, **Prisma ORM 7** y **PostgreSQL** para la gestión interna de tickets de soporte técnico y requerimientos organizacionales.
+API RESTful Backend construida con **NestJS 12**, **Prisma ORM 7** y **PostgreSQL** para la gestión interna de incidencias técnicas y requerimientos organizacionales. Incluye autenticación **JWT**, control de acceso basado en roles directos (**`ADMIN`**, **`AGENTE`**, **`EMPLEADO`**), ciclo de vida completo de tickets, historial de comentarios, métricas agrupadas listas para graficar, notificaciones duales (**WebSockets con Socket.io** + **Correo con Nodemailer/Ethereal**), manejo global unificado de errores y documentación interactiva con **Swagger (OpenAPI)**.
 
 ---
 
@@ -17,10 +17,10 @@ erDiagram
     tickets ||--o{ notificaciones : "genera (ticket_id)"
 
     usuarios {
-        uuid id PK "NN"
+        int id PK "NN (autoincrement)"
         varchar_120 nombre "NN"
         varchar_160 correo UK "NN"
-        varchar_255 contrasena_hash "NN"
+        varchar_255 contrasena_hash "NN (omitido en toda respuesta)"
         enum rol "rol (ADMIN | AGENTE | EMPLEADO) NN"
         boolean activo "NN"
         timestamp creado_en "NN"
@@ -28,7 +28,7 @@ erDiagram
     }
 
     categorias {
-        uuid id PK "NN"
+        int id PK "NN (autoincrement)"
         varchar_100 nombre UK "NN"
         varchar_255 descripcion "Nullable"
         boolean activa "NN"
@@ -37,13 +37,13 @@ erDiagram
     }
 
     tickets {
-        uuid id PK "NN"
+        int id PK "NN (autoincrement)"
         varchar_180 titulo "NN"
         text descripcion "NN"
         enum estado "estado_ticket (ABIERTO | EN_PROCESO | RESUELTO | CERRADO) NN"
-        uuid solicitante_id FK "NN -> usuarios.id"
-        uuid agente_asignado_id FK "Nullable -> usuarios.id"
-        uuid categoria_id FK "NN -> categorias.id"
+        int solicitante_id FK "NN -> usuarios.id"
+        int agente_asignado_id FK "Nullable -> usuarios.id"
+        int categoria_id FK "NN -> categorias.id"
         timestamp resuelto_en "Nullable"
         timestamp cerrado_en "Nullable"
         timestamp creado_en "NN"
@@ -51,18 +51,18 @@ erDiagram
     }
 
     comentarios_ticket {
-        uuid id PK "NN"
+        int id PK "NN (autoincrement)"
         text contenido "NN"
-        uuid ticket_id FK "NN -> tickets.id"
-        uuid autor_id FK "NN -> usuarios.id"
+        int ticket_id FK "NN -> tickets.id"
+        int autor_id FK "NN -> usuarios.id"
         timestamp creado_en "NN"
         timestamp actualizado_en "NN"
     }
 
     notificaciones {
-        uuid id PK "NN"
-        uuid destinatario_id FK "NN -> usuarios.id"
-        uuid ticket_id FK "Nullable -> tickets.id"
+        int id PK "NN (autoincrement)"
+        int destinatario_id FK "NN -> usuarios.id"
+        int ticket_id FK "Nullable -> tickets.id"
         enum canal "canal_notificacion (WEBSOCKET | EMAIL) NN"
         varchar_60 tipo_evento "NN"
         text mensaje "NN"
@@ -71,169 +71,192 @@ erDiagram
     }
 ```
 
-### Diccionario de Tablas y Relaciones Acordadas
-- **`usuarios`**: Identidad única por `correo`, contraseña cifrada en `contrasena_hash` y rol directo en `rol` (`ADMIN`, `AGENTE`, `EMPLEADO`) sin tablas auxiliares de permisos.
-- **`categorias`**: Catálogo único por `nombre`, con bandera `activa` y `descripcion` opcional.
-- **`tickets`**: Incidencias o requerimientos con `estado` (`estado_ticket`), vinculados obligatoriamente a un `solicitante_id` (`usuarios`), una `categoria_id` (`categorias`) y opcionalmente a un `agente_asignado_id` (`usuarios`). Registra marcas de tiempo `resuelto_en` y `cerrado_en`.
-- **`comentarios_ticket`**: Historial de conversación asociado a `ticket_id` (`tickets`) y `autor_id` (`usuarios`) con auditoría automática de fechas (`creado_en`, `actualizado_en`).
-- **`notificaciones`**: Registro de avisos enviados a `destinatario_id` (`usuarios`) y opcionalmente ligados a `ticket_id` (`tickets`), indicando `canal` (`canal_notificacion`), `tipo_evento`, `mensaje`, estado `leida` y fecha `enviada_en`.
-
----
-
-## Reglas de Negocio del Módulo de Tickets (Miércoles)
-
-### 1. Visibilidad por Rol (Aplicada en el Servidor)
-- **`EMPLEADO`**: En `GET /tickets` únicamente recibe los tickets cuyo `solicitanteId` coincide con su ID en el JWT (`req.user.id`), sin depender de parámetros en la URL. Si consulta `GET /tickets/:id` sobre un ticket ajeno, el servidor rechaza con `403 Forbidden`.
-- **`ADMIN` y `AGENTE`**: En `GET /tickets` (y `GET /tickets/all`) reciben todos los tickets del sistema y pueden consultar cualquier ticket por su ID (`GET /tickets/:id`). Cada ticket incluye siempre su `categoria`, `solicitante` y `agenteAsignado` (sin exponer `contrasenaHash`).
-
-### 2. Ciclo de Vida y Transiciones de Estado (`PATCH /tickets/:id/status`)
-- **Estados posibles:** `ABIERTO`, `EN_PROCESO`, `RESUELTO`, `CERRADO`.
-- **¿Quién puede cambiar el estado?** Únicamente personal interno con rol **`ADMIN`** o **`AGENTE`**.
-- **Transiciones permitidas:**
-  - `ABIERTO` ➔ `EN_PROCESO` o `CERRADO`
-  - `EN_PROCESO` ➔ `RESUELTO` o `CERRADO`
-  - `RESUELTO` ➔ `CERRADO` o `EN_PROCESO` (si requiere atención adicional antes del cierre definitivo)
-- **Transiciones NO permitidas (rechazadas con `400 Bad Request`):**
-  - **Un ticket `CERRADO` es final y NO se puede reabrir** ni cambiar a ningún otro estado.
-  - Pasar directamente de `ABIERTO` a `RESUELTO` sin haber estado `EN_PROCESO`.
-  - Regresar un ticket `EN_PROCESO` o `RESUELTO` a `ABIERTO`, o enviar el mismo estado actual.
-
-### 3. Asignación de Agentes (`PATCH /tickets/:id/assign`)
-- **¿A quién se puede asignar?** Exclusivamente a un usuario existente, activo y con rol **`AGENTE`**. Si el usuario no existe o está inactivo devuelve `404 Not Found`; si su rol es `EMPLEADO` o `ADMIN` devuelve `400 Bad Request`. Tampoco se permite asignar tickets en estado `CERRADO`.
-- **¿Quién puede asignar tickets?**
-  - **`ADMIN`**: Puede asignar o reasignar un ticket a cualquier usuario con rol `AGENTE`.
-  - **`AGENTE`**: Solo puede **tomar un ticket para sí mismo** (`agenteId === req.user.id`); si intenta asignarlo a otro agente recibe `403 Forbidden`.
-  - **`EMPLEADO`**: No tiene permiso para asignar tickets (`403 Forbidden`).
-
 ---
 
 ## Arquitectura Modular (`src/`)
 
-Cada módulo mantiene estrictamente su propio `Module`, `Controller` y `Service`:
+Cada entidad del dominio mantiene su propio `Module`, `Controller` y `Service`:
 
 ```text
 src/
-├── auth/            # Autenticación JWT, registro (US-03), login y Guards de rol
-├── user/            # Gestión e identidad de usuarios (tabla usuarios)
-├── categories/      # Catálogo de categorías de soporte (tabla categorias)
-├── tasks/           # Ciclo de vida de tickets y métricas agrupadas (tabla tickets)
-├── comments/        # Historial de comentarios por ticket (tabla comentarios_ticket)
-├── notifications/   # Notificaciones por WebSockets / Correo (tabla notificaciones)
-└── prisma/          # Servicio global de Prisma 7 (@prisma/adapter-pg) y PrismaExceptionFilter
+├── auth/            # Autenticación JWT + Passport Local, registro, login, perfil y Guards (@Roles, RolesGuard, JwtAuthGuard)
+├── users/           # Administración de personal interno (ADMIN/AGENTE), filtros por rol y soft-delete/restore
+├── categories/      # Catálogo administrable por ADMIN/AGENTE y de solo lectura (activas) para EMPLEADO
+├── tickets/         # Ciclo de vida de tickets, visibilidad en servidor, filtros/paginación, comentarios y métricas (/tickets/metrics)
+├── comments/        # Módulo de comentarios desacoplado
+├── notifications/   # Notificaciones en tiempo real (Socket.io Gateway) + correo (Nodemailer/Ethereal) + bandeja persistida
+├── prisma/          # Servicio global Prisma 7 (@prisma/adapter-pg), GlobalExceptionFilter y PrismaExceptionFilter
+└── seed.ts          # Seed idempotente de demostración (usuarios de los 3 roles, categorías, tickets en 4 estados y comentarios)
 ```
 
 ---
 
-## Reparto del Backlog y Plan Semanal (SCRUM)
+## Decisiones de Negocio Acordadas por el Equipo
 
-| Día | Módulo / Entregable | Responsable | Estado |
-| :--- | :--- | :--- | :--- |
-| **Lunes** | Setup repositorio, Modelo de datos Prisma y Migración inicial | *Equipo SCRUM (Trello)* | En progreso |
-| **Lunes** | Módulos `user` y `auth` (`US-03` Registro, Login JWT y Perfil) | *Equipo SCRUM (Trello)* | En progreso |
-| **Martes** | Guards de Roles (`ADMIN`, `AGENTE`, `EMPLEADO`) y CRUD `categories` | *Equipo SCRUM (Trello)* | Pendiente |
-| **Miércoles** | Ciclo de vida de `tasks`, visibilidad por rol e historial `comments` | *Equipo SCRUM (Trello)* | Pendiente |
-| **Jueves** | Endpoint de métricas agrupadas y módulo `notifications` | *Equipo SCRUM (Trello)* | Pendiente |
-| **Viernes** | Seed de datos demo, pulido final, validaciones y entrega | Todo el equipo | Pendiente |
+### 1. Roles Directos y Alta de Usuarios
+- **Sin tablas de permisos/roles:** El campo `rol` vive directamente en `usuarios` (`ADMIN`, `AGENTE`, `EMPLEADO`) y es evaluado por `RolesGuard`.
+- **Registro público (`POST /auth/register`):** Siempre crea cuentas con rol `EMPLEADO`. Ningún empleado puede auto-asignarse un rol interno (`ValidationPipe` con `whitelist` y `forbidNonWhitelisted` rechaza campos adicionales).
+- **Creación de personal interno (`POST /users`):** Exclusivo para `ADMIN`, quien puede dar de alta cuentas `ADMIN` o `AGENTE`.
+- **Protección de datos sensibles:** Todas las contraseñas se almacenan con `bcryptjs` (`contrasena_hash`) y se excluyen con `omit: { contrasenaHash: true }` o `select` explícito en todos los endpoints.
+
+### 2. Catálogo de Categorías (`/categorias`)
+- **Lectura:** Cualquier usuario autenticado puede consultar `GET /categorias` y `GET /categorias/:id` (`EMPLEADO` visualiza únicamente categorías activas; `ADMIN` y `AGENTE` visualizan activas e inactivas).
+- **Escritura y eliminación lógica:** Solo `ADMIN` y `AGENTE` pueden crear, editar o desactivar categorías (`DELETE /categorias/:id` marca `activa = false` y la FK en PostgreSQL tiene `onDelete: Restrict`, garantizando que ningún ticket quede apuntando a una categoría inexistente).
+
+### 3. Visibilidad, Ciclo de Vida y Asignación de Tickets (`/tickets`)
+- **Visibilidad aplicada en servidor:**
+  - `EMPLEADO`: `GET /tickets` filtra obligatoriamente por `solicitanteId = req.user.id` usando el token JWT (imposible evadirlo por URL). `GET /tickets/:id` sobre tickets ajenos responde `403 Forbidden`.
+  - `ADMIN` y `AGENTE`: Pueden listar y consultar cualquier ticket del sistema con su `categoria`, `solicitante` y `agenteAsignado`.
+- **Máquina de estados (`PATCH /tickets/:id/status`, exclusivo `ADMIN` y `AGENTE`):**
+  - `ABIERTO` ➔ `EN_PROCESO` | `CERRADO`
+  - `EN_PROCESO` ➔ `RESUELTO` (registra `resuelto_en`) | `CERRADO` (registra `cerrado_en`)
+  - `RESUELTO` ➔ `CERRADO` (registra `cerrado_en`) | `EN_PROCESO`
+  - **Transiciones rechazadas (`400 Bad Request`):** Un ticket `CERRADO` no puede reabrirse; tampoco se permite saltar de `ABIERTO` a `RESUELTO` ni regresar a `ABIERTO`. Permite adjuntar un `comentario` opcional en el mismo paso.
+- **Asignación de responsable (`PATCH /tickets/:id/assign`):**
+  - Solo se puede asignar a un usuario existente, activo y con rol `AGENTE` (y el ticket no debe estar `CERRADO`).
+  - `ADMIN` puede asignar el ticket a cualquier `AGENTE`; un `AGENTE` solo puede tomar un ticket para sí mismo (`agenteId === req.user.id`).
+
+### 4. Historial de Comentarios (`/tickets/:ticketId/comments`)
+- El autor (`req.user.id`) y la fecha (`creado_en`) se registran automáticamente en el servidor.
+- Se devuelven en orden cronológico (`ASC`) y aplican exactamente la misma regla de visibilidad del ticket padre (`EMPLEADO` no puede leer ni comentar tickets ajenos).
 
 ---
 
-## Flujo de Trabajo Git & Convenciones del Equipo
-
-1. **Rama principal estable:** `main` (ningún cambio entra directo; todo pasa por Pull Request revisado por otro integrante).
-2. **Convención de ramas por funcionalidad:**
-   - `feature/<historia-o-modulo>` (ej. `feature/dependencias`, `feature/us-03-registro`, `feature/auth-jwt`, `feature/categories-crud`)
-   - `fix/<modulo>-<descripcion>`
-   - `chore/<descripcion>` o `docs/<descripcion>`
-3. **Convención de mensajes de commit (Conventional Commits):**
-   - `feat: implementa registro de usuarios US-03 con hash de contrasena`
-   - `fix: corrige validacion de correo duplicado`
-   - `docs: actualiza diagrama ER conforme al modelo del equipo`
-   - `chore: configuracion inicial del repositorio NestJS y Prisma`
-
----
-
-## Configuración Local
-
-1. **Instalar dependencias:**
-   ```bash
-   pnpm install
-   ```
-
-2. **Configurar variables de entorno:**
-   Copia `.env.example` a `.env` y configura tu cadena de conexión a PostgreSQL:
-   ```bash
-   cp .env.example .env
-   ```
-
-3. **Generar cliente Prisma 7 y aplicar migraciones:**
-   ```bash
-   pnpm prisma:generate
-   pnpm prisma:migrate:dev --name init_help_desk
-   ```
-
-4. **Iniciar servidor en modo desarrollo:**
-   ```bash
-   pnpm start:dev
-   ```
-   - **Health Check:** `http://localhost:3000/health`
-   - **Swagger UI:** `http://localhost:3000/api/docs`
-
-<<<<<<< HEAD
-
-## Módulo de Notificaciones (WebSockets con Socket.io)
-
-El equipo eligió **WebSockets (`Socket.io` con `@nestjs/websockets` y `@nestjs/platform-socket.io`)** combinado con persistencia en PostgreSQL (`notificaciones`) porque:
-1. Permite entregar avisos en **tiempo real** (sin polling) cuando ocurre un evento en tickets o comentarios.
-2. Cada usuario conectado se une a su sala privada (`user:<id>`) en el namespace `/notifications`.
-3. Todas las notificaciones quedan guardadas en la base de datos para consultarlas luego desde `GET /notifications/mis-notificaciones` y marcarlas como leídas en `PATCH /notifications/:id/leer`.
-
-### Uso desde otros módulos (Inyección de Dependencias)
-Importa `NotificationsModule` en el módulo que necesite notificar e inyecta `NotificationsService`:
-
-```ts
-await this.notificationsService.notify({
-  destinatarioId: ticket.solicitanteId,
-  ticketId: ticket.id,
-  tipoEvento: 'TICKET_ACTUALIZADO',
-  mensaje: 'Tu ticket cambió de estado.',
-});
-```
-=======
 ## Métricas del Help Desk (`GET /tickets/metrics`)
 
-- **Acceso:** Exclusivo para roles `ADMIN` y `AGENTE` (usuarios con rol `EMPLEADO` reciben `403 Forbidden`).
-- **Comportamiento:** Los estados y categorías sin tickets se incluyen con valor `0` para facilitar la renderización de gráficos en frontend. Los tiempos promedio se entregan en milisegundos (`Ms`), minutos (`Minutos`) y horas (`Horas`) cuando aplica.
-
-### Ejemplo de Respuesta JSON
+- **Acceso:** Exclusivo para `ADMIN` y `AGENTE` (`EMPLEADO` recibe `403 Forbidden`).
+- **Agrupación en Base de Datos:** Resuelta con `prisma.ticket.groupBy` sobre PostgreSQL. Todos los estados y todas las categorías aparecen siempre en la respuesta (con `0` cuando aún no tienen tickets) para que un frontend grafique directamente sin perder barras.
 
 ```json
 {
   "resumenGeneral": {
-    "totalTickets": 24,
-    "ticketsResueltos": 10,
-    "promedioResolucionMs": 7200000,
-    "promedioResolucionMinutos": 120,
-    "promedioResolucionHoras": 2
+    "totalTickets": 4,
+    "ticketsResueltos": 2,
+    "promedioResolucionMs": 11700000,
+    "promedioResolucionMinutos": 195,
+    "promedioResolucionHoras": 3.25
   },
   "porEstado": [
-    { "estado": "ABIERTO", "total": 6 },
-    { "estado": "EN_PROCESO", "total": 5 },
-    { "estado": "RESUELTO", "total": 8 },
-    { "estado": "CERRADO", "total": 5 }
+    { "estado": "ABIERTO", "total": 1 },
+    { "estado": "EN_PROCESO", "total": 1 },
+    { "estado": "RESUELTO", "total": 1 },
+    { "estado": "CERRADO", "total": 1 }
   ],
   "porCategoria": [
     {
-      "categoriaId": 1,
-      "nombre": "Soporte Técnico",
+      "categoriaId": 4,
+      "nombre": "Accesos y Cuentas",
       "activa": true,
-      "totalTickets": 12,
-      "ticketsResueltos": 6,
-      "promedioResolucionMs": 5400000,
-      "promedioResolucionMinutos": 90,
-      "promedioResolucionHoras": 1.5,
-      "promedioRespuestaMs": 900000,
-      "promedioRespuestaMinutos": 15
+      "totalTickets": 1,
+      "ticketsResueltos": 1,
+      "promedioResolucionMs": 7200000,
+      "promedioResolucionMinutos": 120,
+      "promedioResolucionHoras": 2,
+      "promedioRespuestaMs": 3600000,
+      "promedioRespuestaMinutos": 60
     }
   ]
 }
->>>>>>> fce01df (feat(tickets): agregar endpoint de metricas y tiempos promedio)
+```
+
+---
+
+## Notificaciones (WebSockets + Correo Electrónico)
+
+El equipo implementó **ambos canales de forma integrada y tolerante a fallos** en `NotificationsModule`:
+1. **WebSockets en tiempo real (`Socket.io`):** Namespace `/notifications` (`ws://localhost:3000/notifications` enviando `auth.userId` o `?userId=<id>`). Cada usuario recibe eventos `notificacion` únicamente en su sala privada `user:<id>`.
+2. **Correo electrónico (`Nodemailer`):** Usa las credenciales SMTP de `.env` (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`) o genera automáticamente una cuenta de pruebas en **Ethereal** al iniciar, adjuntando la URL de vista previa del correo.
+3. **Persistencia y resiliencia:** Cada cambio de estado y cada nuevo comentario notifica únicamente a los involucrados (solicitante / agente asignado, excluyendo a quien ejecutó la acción), guarda el historial en `GET /notifications/mis-notificaciones` (`PATCH /notifications/:id/leer`), y captura cualquier fallo de red/SMTP para **nunca interrumpir ni revertir** la operación principal del ticket.
+
+---
+
+## Estructura Unificada de Errores y Mejoras de Valor Agregado (Viernes)
+
+### Formato Único de Error (`GlobalExceptionFilter`)
+Todos los errores de la API (validaciones `400`, autenticación `401`, permisos `403`, recursos `404`, conflictos `409` y errores de Prisma/servidor) devuelven **exactamente la misma estructura JSON**, sin exponer stack traces ni detalles internos de SQL/Prisma:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "No está permitido reabrir o modificar el estado de un ticket CERRADO",
+  "path": "/tickets/4/status",
+  "timestamp": "2026-12-18T18:00:00.000Z"
+}
+```
+
+### Mejoras No Solicitadas Implementadas (Bonus)
+1. **Filtro Global de Excepciones (`GlobalExceptionFilter` + `PrismaExceptionFilter`):** Estandariza el 100% de errores HTTP y de ORM ocultando trazas internas.
+2. **Swagger Interactivo Mejorado (`/api/docs`):** Documentación completa de DTOs, respuestas, autenticación Bearer persistente y un **banner superior en vivo** que decodifica el JWT activo mostrando Rol, ID y Correo conectado.
+3. **Filtros Avanzados y Paginación Opcional en Tickets (`GET /tickets` y `GET /tickets/all`):** Soporta filtrado combinado en servidor por `estado`, `categoriaId`, `agenteAsignadoId`, búsqueda de texto `search` (título/descripción) y paginación opcional (`page`, `limit` devolviendo `{ data, meta: { total, page, limit, totalPages } }`) manteniendo compatibilidad total cuando no se envían parámetros.
+4. **Métricas Extendidas con SLA:** Además de conteos por estado y categoría con ceros, calcula tiempos promedio de primera respuesta de soporte y de resolución (en ms, minutos y horas).
+
+---
+
+## Cómo Levantar el Proyecto desde Cero
+
+### 1. Instalar dependencias
+```bash
+pnpm install
+```
+
+### 2. Configurar variables de entorno (`.env`)
+Copia `.env.example` a `.env` y ajusta la conexión a tu base PostgreSQL vacía:
+```bash
+cp .env.example .env
+```
+
+Variables requeridas/soportadas en `.env`:
+| Variable | Descripción |
+| :--- | :--- |
+| `DATABASE_URL` | Cadena de conexión PostgreSQL (`postgresql://usuario:clave@localhost:5432/help_desk_interno?schema=public`) |
+| `JWT_SECRET` | Clave secreta para firmar tokens JWT |
+| `JWT_EXPIRES_IN` | Tiempo de expiración del token (ej. `8h` o `1d`) |
+| `PORT` | Puerto HTTP de la API (por defecto `3000`) |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_USER` / `MAIL_PASS` / `MAIL_FROM` | *(Opcionales)* Credenciales SMTP; si se dejan vacías se autoconfigura **Ethereal** para pruebas |
+
+### 3. Generar cliente Prisma 7, aplicar migraciones y cargar el Seed de prueba
+```bash
+pnpm prisma:generate
+pnpm prisma:migrate:deploy
+pnpm db:seed
+```
+
+### Credenciales Cargadas por el Seed (`pnpm db:seed`)
+Contraseña común para todas las cuentas de prueba: **`pass1234`**
+
+| Rol | Correo | Uso en la Demo |
+| :--- | :--- | :--- |
+| **`ADMIN`** | `admin@funval.org` | Gestión de usuarios/categorías, asignación de agentes y métricas |
+| **`AGENTE`** | `agente@funval.org` | Atención de tickets, cambios de estado, comentarios y métricas |
+| **`AGENTE`** | `agente2@funval.org` | Segundo agente con tickets de Redes asignados |
+| **`EMPLEADO`** | `empleado@funval.org` | Creación y seguimiento exclusivo de sus propios tickets |
+| **`EMPLEADO`** | `empleado2@funval.org` | Segundo empleado para comprobar aislamiento de visibilidad (`403`) |
+
+*(El seed también crea 4 categorías activas, 4 tickets distribuidos en `ABIERTO`, `EN_PROCESO`, `RESUELTO` y `CERRADO`, 6 comentarios cronológicos y notificaciones iniciales).*
+
+### 4. Iniciar el servidor
+```bash
+pnpm start:dev
+```
+- **Health Check:** `http://localhost:3000/health`
+- **Documentación Interactiva Swagger:** `http://localhost:3000/api/docs`
+- **WebSocket Gateway:** `ws://localhost:3000/notifications`
+
+---
+
+## Guion Rápido para la Demo de Punta a Punta (Viernes)
+
+1. **Empleado reporta:** Inicia sesión en `POST /auth/login` con `empleado@funval.org` (`pass1234`), autoriza el token en Swagger y crea un ticket en `POST /tickets` (nace en `ABIERTO`). Verifica que al pedir un ticket de `empleado2` (`GET /tickets/3`) recibe `403 Forbidden` con el formato estándar de error.
+2. **Admin asigna:** Inicia sesión con `admin@funval.org` (`pass1234`) y asigna el nuevo ticket a `agente@funval.org` mediante `PATCH /tickets/:id/assign` (`{ "agenteId": 2 }`).
+3. **Agente atiende y comenta:** Inicia sesión con `agente@funval.org` (`pass1234`), pasa el ticket a `EN_PROCESO` en `PATCH /tickets/:id/status` y registra seguimiento en `POST /tickets/:ticketId/comments`, luego márcalo como `RESUELTO`.
+4. **Notificación recibida:** Con el token de `empleado@funval.org` consulta `GET /notifications/mis-notificaciones` (o escucha el evento `notificacion` en `ws://localhost:3000/notifications?userId=4`) y abre la URL de vista previa de **Ethereal** incluida en el mensaje.
+5. **Métricas actualizadas:** Con el token de `admin@funval.org` o `agente@funval.org`, consulta `GET /tickets/metrics` para mostrar los totales actualizados por estado, por categoría y los tiempos promedio.
+
+---
+
+## Flujo de Trabajo Git del Equipo
+
+- **Rama principal estable:** `main` (todo cambio ingresa mediante Pull Request revisado por otro integrante del equipo).
+- **Ramas por funcionalidad:** `feature/<modulo-o-historia>`, `refactor/<descripcion>`, `fix/<descripcion>`, `docs/<descripcion>`.
+- **Commits descriptivos:** Siguiendo Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
