@@ -10,6 +10,10 @@ const adapter = new PrismaPg({
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE TABLE usuarios RESTART IDENTITY CASCADE',
+  );
+
   const contrasenaHash = await bcrypt.hash('pass1234', 10);
 
   const usuarios = [
