@@ -6,6 +6,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Request,
   UseGuards,
 } from '@nestjs/common';
@@ -28,6 +29,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Rol } from '../generated/prisma/enums.js';
 import { AssignTicketDto } from './dto/assign-ticket.dto.js';
 import { CreateTicketDto } from './dto/create-ticket.dto.js';
+import { FilterTicketsDto } from './dto/filter-tickets.dto.js';
 import { UpdateTicketStatusDto } from './dto/update-ticket-status.dto.js';
 import { TicketsService } from './tickets.service.js';
 
@@ -45,14 +47,17 @@ export class TicketsController {
   @Get()
   @ApiOperation({
     summary:
-      'Listar tickets según rol en servidor (EMPLEADO: solo propios | ADMIN/AGENTE: todos)',
+      'Listar tickets según rol en servidor con filtros y paginación opcionales (EMPLEADO: solo propios | ADMIN/AGENTE: todos)',
   })
   @ApiOkResponse({
     description:
-      'Listado de tickets con su categoría, solicitante y agente asignado',
+      'Listado de tickets con su categoría, solicitante y agente asignado (o respuesta paginada si se envía page/limit)',
   })
-  getMyTickets(@Request() req: AuthenticatedRequest) {
-    return this.ticketsService.getTickets(req.user);
+  getMyTickets(
+    @Request() req: AuthenticatedRequest,
+    @Query() filters: FilterTicketsDto,
+  ) {
+    return this.ticketsService.getTickets(req.user, filters);
   }
 
   @Post()
@@ -78,7 +83,8 @@ export class TicketsController {
   @Get('all')
   @Roles(Rol.ADMIN, Rol.AGENTE)
   @ApiOperation({
-    summary: '[ADMIN | AGENTE] Lista todos los tickets del sistema',
+    summary:
+      '[ADMIN | AGENTE] Lista todos los tickets del sistema con filtros y paginación opcionales',
   })
   @ApiOkResponse({
     description:
@@ -87,8 +93,8 @@ export class TicketsController {
   @ApiForbiddenResponse({
     description: 'Solo personal interno (ADMIN o AGENTE) puede listar todo',
   })
-  findAll() {
-    return this.ticketsService.findAll();
+  findAll(@Query() filters: FilterTicketsDto) {
+    return this.ticketsService.findAll(filters);
   }
 
   @Get('metrics')
